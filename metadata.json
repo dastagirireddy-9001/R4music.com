@@ -1,0 +1,8 @@
+{
+  "name": "R4music",
+  "description": "R4music — Feel Every Beat. Premium music streaming app with endless Mega Playlists, exact playback resume, Parangha Balanced Sound, AI DJ, and real-time search.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

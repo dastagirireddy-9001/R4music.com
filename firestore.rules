@@ -1,0 +1,235 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        (request.auth.token.email == 'dastagirireddyr8@gmail.com' && request.auth.token.email_verified == true) ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidStringList(listVal, maxLen) {
+      return listVal is list && listVal.size() <= maxLen && (listVal.size() == 0 || listVal[0] is string);
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             (!('email' in data) || (data.email is string && data.email.size() <= 160)) &&
+             (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 500)) &&
+             data.plan in ['FREE', 'PREMIUM'] &&
+             data.skipsRemaining is int && data.skipsRemaining >= 0 && data.skipsRemaining <= 9999 &&
+             isValidStringList(data.likedSongIds, 200) &&
+             isValidStringList(data.followedArtistIds, 50) &&
+             isValidStringList(data.downloadedSongIds, 200) &&
+             isValidStringList(data.recentlyPlayedIds, 50) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPlaylist(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
+             data.description is string && data.description.size() <= 400 &&
+             data.coverUrl is string && data.coverUrl.size() <= 500 &&
+             isValidStringList(data.songIds, 100) &&
+             data.aiGenerated is bool &&
+             (!('moodTag' in data) || (data.moodTag is string && data.moodTag.size() <= 60)) &&
+             data.shareCode is string && data.shareCode.size() >= 4 && data.shareCode.size() <= 64 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSong(data) {
+      return data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             data.artistId is string && data.artistId.size() >= 1 && data.artistId.size() <= 128 &&
+             data.artistName is string && data.artistName.size() >= 1 && data.artistName.size() <= 100 &&
+             data.albumId is string && data.albumId.size() >= 1 && data.albumId.size() <= 128 &&
+             data.albumName is string && data.albumName.size() >= 1 && data.albumName.size() <= 120 &&
+             data.language in ['Telugu', 'Hindi', 'English', 'Tamil'] &&
+             data.genre is string && data.genre.size() >= 1 && data.genre.size() <= 60 &&
+             data.mood is string && data.mood.size() >= 1 && data.mood.size() <= 60 &&
+             data.releaseYear is int && data.releaseYear >= 1950 && data.releaseYear <= 2035 &&
+             data.durationSec is int && data.durationSec >= 10 && data.durationSec <= 3600 &&
+             data.coverUrl is string && data.coverUrl.size() <= 500 &&
+             data.audioUrl is string && data.audioUrl.size() >= 1 && data.audioUrl.size() <= 500 &&
+             data.playCount is int && data.playCount >= 0 && data.playCount <= 1000000000 &&
+             data.published is bool &&
+             (!('aiStory' in data) || (data.aiStory is string && data.aiStory.size() <= 600)) &&
+             (!('lyricsSnippet' in data) || (data.lyricsSnippet is string && data.lyricsSnippet.size() <= 4000)) &&
+             data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidReport(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.songId is string && data.songId.size() >= 1 && data.songId.size() <= 128 &&
+             data.songTitle is string && data.songTitle.size() >= 1 && data.songTitle.size() <= 120 &&
+             data.reason is string && data.reason.size() >= 3 && data.reason.size() <= 400 &&
+             data.status in ['OPEN', 'RESOLVED'] &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isOwner(userId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'userId', 'displayName', 'plan', 'skipsRemaining',
+                         'likedSongIds', 'followedArtistIds', 'downloadedSongIds',
+                         'recentlyPlayedIds', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'displayName', 'email', 'avatarUrl', 'plan', 'skipsRemaining',
+                         'likedSongIds', 'followedArtistIds', 'downloadedSongIds',
+                         'recentlyPlayedIds', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       (isOwner(userId) || isAdmin()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'displayName', 'email', 'avatarUrl', 'plan', 'skipsRemaining',
+                         'likedSongIds', 'followedArtistIds', 'downloadedSongIds',
+                         'recentlyPlayedIds', 'updatedAt'
+                       ]);
+
+      allow delete: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+
+      match /playlists/{playlistId} {
+        allow get: if isOwner(userId) && isValidId(playlistId);
+        allow list: if isOwner(userId);
+
+        allow create: if isSignedIn() &&
+                         isOwner(userId) &&
+                         isValidId(playlistId) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll([
+                           'userId', 'title', 'description', 'coverUrl',
+                           'songIds', 'aiGenerated', 'shareCode', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'title', 'description', 'coverUrl',
+                           'songIds', 'aiGenerated', 'moodTag', 'shareCode', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidPlaylist(incoming());
+
+        allow update: if isSignedIn() &&
+                         isOwner(userId) &&
+                         isValidId(playlistId) &&
+                         isValidPlaylist(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'title', 'description', 'coverUrl', 'songIds', 'moodTag', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(playlistId);
+      }
+    }
+
+    match /songs/{songId} {
+      allow get: if isSignedIn() && isValidId(songId) && (existing().published == true || isAdmin());
+      allow list: if isSignedIn() && (resource.data.published == true || isAdmin());
+
+      allow create: if isAdmin() &&
+                       isValidId(songId) &&
+                       incoming().createdBy == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'title', 'artistId', 'artistName', 'albumId', 'albumName',
+                         'language', 'genre', 'mood', 'releaseYear', 'durationSec',
+                         'coverUrl', 'audioUrl', 'playCount', 'published',
+                         'createdBy', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'title', 'artistId', 'artistName', 'albumId', 'albumName',
+                         'language', 'genre', 'mood', 'releaseYear', 'durationSec',
+                         'coverUrl', 'audioUrl', 'playCount', 'published',
+                         'aiStory', 'lyricsSnippet', 'createdBy', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidSong(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(songId) &&
+                       isValidSong(incoming()) &&
+                       incoming().createdBy == existing().createdBy &&
+                       incoming().createdAt == existing().createdAt && (
+                         (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+                           'title', 'artistId', 'artistName', 'albumId', 'albumName',
+                           'language', 'genre', 'mood', 'releaseYear', 'durationSec',
+                           'coverUrl', 'audioUrl', 'playCount', 'published',
+                           'aiStory', 'lyricsSnippet', 'updatedAt'
+                         ])) ||
+                         (incoming().diff(existing()).affectedKeys().hasOnly(['playCount', 'updatedAt']) &&
+                          incoming().playCount == existing().playCount + 1)
+                       );
+
+      allow delete: if isAdmin() && isValidId(songId);
+    }
+
+    match /reports/{reportId} {
+      allow get: if isSignedIn() && isValidId(reportId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+
+      allow create: if isSignedIn() &&
+                       isValidId(reportId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().status == 'OPEN' &&
+                       incoming().keys().hasAll([
+                         'userId', 'songId', 'songTitle', 'reason', 'status', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'songId', 'songTitle', 'reason', 'status', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidReport(incoming());
+
+      allow update: if isAdmin() &&
+                       isValidId(reportId) &&
+                       isValidReport(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(reportId) && (existing().userId == request.auth.uid || isAdmin());
+    }
+  }
+}
